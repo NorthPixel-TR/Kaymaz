@@ -1,0 +1,136 @@
+package app.kaymaz;
+
+import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/** Durum ve kurulum ekranı. Bilerek "kapat" düğmesi yok. */
+public class AnaEkran extends Activity {
+    private static final int LIME = 0xFFC6FF3D, KIRMIZI = 0xFFFF3B5C, GRI = 0xFFB4B4BE, KART = 0xFF18181F;
+    private TextView durum, sayac;
+    private LinearLayout kurulum;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        LinearLayout k = new LinearLayout(this);
+        k.setOrientation(LinearLayout.VERTICAL);
+        k.setPadding(dp(24), dp(24), dp(24), dp(32));
+
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.logo);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(180), dp(180));
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        k.addView(logo, lp);
+        yazi(k, "KAYMAZ", 34, Color.WHITE, true).setGravity(Gravity.CENTER);
+        yazi(k, "Parmak kaymaz, gün kaymaz.", 16, GRI, false).setGravity(Gravity.CENTER);
+
+        durum = yazi(k, "", 20, LIME, true);
+        durum.setGravity(Gravity.CENTER);
+        durum.setPadding(0, dp(28), 0, dp(8));
+        sayac = yazi(k, "", 16, Color.WHITE, false);
+        sayac.setGravity(Gravity.CENTER);
+
+        kurulum = kart(k);
+        yazi(kurulum, "Bekçiyi göreve çağır", 18, Color.WHITE, true);
+        yazi(kurulum, "1. Erişilebilirlik ayarlarını aç.\n2. İndirilen uygulamalar (Yüklü uygulamalar) bölümünde KAYMAZ'a gir ve aç.", 16, GRI, false);
+        dugme(kurulum, "Erişilebilirlik ayarlarını aç", new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        yazi(kurulum, "\"Kısıtlı ayar\" uyarısı mı çıktı? Uygulama bilgisini aç, sağ üstteki ⋮ menüsünden \"Kısıtlanmış ayarlara izin ver\"i seç, sonra 1. adıma dön.", 16, GRI, false);
+        dugme(kurulum, "Uygulama bilgisini aç", bilgi());
+
+        LinearLayout n = kart(k);
+        yazi(n, "Neler kapalı?", 18, Color.WHITE, true);
+        yazi(n, "• TikTok: hiç açılmaz\n• Instagram: Reels açılınca geri atar\n• YouTube: Shorts açılmaz, kapakları ve adları siyah\n• Tarayıcı: bunların web siteleri de kapalı", 16, GRI, false);
+
+        LinearLayout p = kart(k);
+        yazi(p, "Bekçi uyuyakalmasın", 18, Color.WHITE, true);
+        yazi(p, "Bazı telefonlar arka plandaki uygulamaları kapatır. Uygulama bilgisi › Pil bölümünden \"Kısıtlanmamış\"ı seç.", 16, GRI, false);
+        dugme(p, "Pil ayarı için uygulama bilgisi", bilgi());
+
+        ScrollView s = new ScrollView(this);
+        s.setFitsSystemWindows(true);
+        s.addView(k);
+        setContentView(s);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        boolean a = acik();
+        durum.setText(a ? "Bekçi görevde" : "Bekçi uyuyor, henüz koruma yok");
+        durum.setTextColor(a ? LIME : KIRMIZI);
+        kurulum.setVisibility(a ? View.GONE : View.VISIBLE);
+        sayac.setText("Bugün " + Sayac.bugun(this) + " kez engellendi, toplam " + Sayac.toplam(this));
+    }
+
+    private boolean acik() {
+        String liste = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (liste == null) return false;
+        ComponentName ben = new ComponentName(this, Bekci.class);
+        for (String s : liste.split(":")) if (ben.equals(ComponentName.unflattenFromString(s))) return true;
+        return false;
+    }
+
+    private Intent bilgi() {
+        return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+    }
+
+    private int dp(int d) { return Math.round(d * getResources().getDisplayMetrics().density); }
+
+    private LinearLayout kart(LinearLayout ana) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(20), dp(16), dp(20), dp(20));
+        l.setBackground(zemin(KART, 20));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(20);
+        ana.addView(l, lp);
+        return l;
+    }
+
+    private GradientDrawable zemin(int renk, int kose) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(renk);
+        g.setCornerRadius(dp(kose));
+        return g;
+    }
+
+    private TextView yazi(LinearLayout ana, String s, int boy, int renk, boolean kalin) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(boy);
+        t.setTextColor(renk);
+        t.setLineSpacing(0, 1.2f);
+        t.setPadding(0, dp(4), 0, dp(4));
+        if (kalin) t.setTypeface(Typeface.DEFAULT_BOLD);
+        ana.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        return t;
+    }
+
+    private void dugme(LinearLayout ana, String s, final Intent i) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setAllCaps(false);
+        b.setTextSize(16);
+        b.setTextColor(0xFF0B0B0F);
+        b.setBackground(zemin(LIME, 14));
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(i); }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(52));
+        lp.topMargin = dp(8);
+        lp.bottomMargin = dp(8);
+        ana.addView(b, lp);
+    }
+}

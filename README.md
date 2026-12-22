@@ -1,1 +1,43 @@
-# Kaymaz
+<p align="center"><img src="logo/kaymaz-logo.png" width="160" alt="KAYMAZ logosu"></p>
+<h1 align="center">KAYMAZ</h1>
+<p align="center"><b>Parmak kaymaz, gün kaymaz.</b><br>TikTok, Reels ve Shorts'u engelleyen Android uygulaması.</p>
+
+**[APK'yı indir](https://github.com/NorthPixel-TR/kaymaz/releases/latest)** (Android 8.0 ve üstü)
+
+> İlk sürümdür; gerçek telefonlarda henüz denenmedi. Kaçak görürsen issue aç.
+
+## Ne yapar?
+
+| Uygulama | Davranış |
+|---|---|
+| TikTok | Açılınca ekran kararır, ana ekrana döner |
+| Instagram | Reels açılınca geri atar; mesajlar ve hikâyeler açık kalır |
+| Instagram Lite | Tamamen kapalı |
+| YouTube | Shorts açılmaz; kapakları ve adları siyahla örtülür |
+| Tarayıcılar | TikTok, Reels ve Shorts adresleri engellenir |
+
+## Kurulum
+
+1. APK'yı indirip kur.
+2. KAYMAZ'ı aç, **Erişilebilirlik ayarlarını aç** düğmesine bas ve KAYMAZ'ı etkinleştir.
+3. "Kısıtlı ayar" uyarısı çıkarsa: **Uygulama bilgisi → ⋮ → Kısıtlanmış ayarlara izin ver**, sonra 2. adıma dön.
+4. Pil ayarını **Kısıtlanmamış** yap.
+
+## Gizlilik
+
+KAYMAZ, ekrandaki Shorts ve Reels'i bulmak için erişilebilirlik iznini kullanır. İnternet izni yoktur; telefondan dışarı veri gönderemez. Yalnızca engelleme sayısını telefonda tutar.
+
+## Bilinen sınırlar
+
+- Hızlı kaydırırken siyah kutular kapakların biraz gerisinden gelebilir.
+- Instagram ana akışına karışan videolar görünebilir; tam ekran Reels'e geçince engellenir.
+- YouTube veya Instagram arayüzünü değiştirirse güncelleme gerekebilir.
+
+## Derleme (Ubuntu 24.04)
+
+```bash
+sudo apt install openjdk-21-jdk-headless aapt apksigner zipalign dalvik-exchange zip curl openssl
+./derle.sh
+```
+
+İlk derlemede kendi imza anahtarın üretilir. `kaymaz.jks` ve `imza.sifre` dosyalarını sakla ve paylaşma.
