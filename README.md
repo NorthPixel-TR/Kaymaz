@@ -2,7 +2,7 @@
 <h1 align="center">KAYMAZ</h1>
 <p align="center"><b>Parmak kaymaz, gün kaymaz.</b><br>TikTok, Reels ve Shorts'u engelleyen Android uygulaması.</p>
 
-**[APK'yı indir](https://github.com/NorthPixel-TR/kaymaz/releases/latest)** (Android 8.0 ve üstü)
+**[APK'yı indir](https://github.com/NorthPixel-TR/kaymaz/raw/main/apk/KAYMAZ.apk)** (Android 8.0 ve üstü)
 
 > İlk sürümdür; gerçek telefonlarda henüz denenmedi. Kaçak görürsen issue aç.
 

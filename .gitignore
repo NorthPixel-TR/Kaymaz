@@ -1,6 +1,6 @@
 build/
 libs/
-*.apk
+/KAYMAZ.apk
 *.idsig
 *.jks
 imza.sifre
