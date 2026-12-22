@@ -15,6 +15,7 @@ aapt2 link -I libs/android.jar --manifest AndroidManifest.xml --java build/gen -
 javac -encoding UTF-8 -nowarn --release 8 -cp libs/android.jar -d build/cls $(find src build/gen -name '*.java')
 javac -encoding UTF-8 -nowarn --release 8 -cp build/cls -d build/tst test/*.java
 java -cp build/cls:build/tst app.kaymaz.KurallarTest
+java -cp build/cls:build/tst app.kaymaz.HareketTest
 dalvik-exchange --dex --min-sdk-version=26 --output=build/classes.dex build/cls
 (cd build && zip -q ham.apk classes.dex); zipalign -f -p 4 build/ham.apk build/hizali.apk
 [ -f kaymaz.jks ] || keytool -genkeypair -keystore kaymaz.jks -storepass:file imza.sifre -alias kaymaz -keyalg RSA -keysize 2048 -validity 10000 -dname CN=KAYMAZ

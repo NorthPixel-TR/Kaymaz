@@ -29,7 +29,7 @@ KAYMAZ, ekrandaki Shorts ve Reels'i bulmak için erişilebilirlik iznini kullan�
 
 ## Bilinen sınırlar
 
-- Hızlı kaydırırken siyah kutular kapakların biraz gerisinden gelebilir.
+- Çok hızlı kaydırırken kapağın kenarı bir an görünebilir; siyahlık rafın biraz dışına da taşabilir.
 - Instagram ana akışına karışan videolar görünebilir; tam ekran Reels'e geçince engellenir.
 - YouTube veya Instagram arayüzünü değiştirirse güncelleme gerekebilir.
 

@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
 import android.view.View;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +22,7 @@ final class Perde extends View {
     private final Drawable logo;
     private final int[] konum = new int[2];
     private List<Rect> kutular = new ArrayList<Rect>();
+    private volatile List<Hareket> seritler = new ArrayList<Hareket>();
     private boolean tam;
     private String laf = LAFLAR[0];
 
@@ -35,17 +37,24 @@ final class Perde extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
     }
 
-    void tamKapat() {
-        if (!tam) laf = LAFLAR[(int) (Math.random() * LAFLAR.length)];
-        tam = true;
+    void tam(boolean yeni) {
+        if (tam == yeni) return;
+        tam = yeni;
+        if (tam) laf = LAFLAR[(int) (Math.random() * LAFLAR.length)];
         invalidate();
     }
 
     void ort(List<Rect> yeni) {
-        if (!tam && yeni.equals(kutular)) return;
-        tam = false;
+        if (yeni.equals(kutular)) return;
         kutular = yeni;
         invalidate();
+    }
+
+    /** Takip iş parçacığından çağrılır. */
+    void seritler(List<Hareket> yeni) {
+        if (yeni.isEmpty() && seritler.isEmpty()) return;
+        seritler = yeni;
+        postInvalidate();
     }
 
     @Override protected void onDraw(Canvas c) {
@@ -61,5 +70,14 @@ final class Perde extends View {
         getLocationOnScreen(konum);
         c.translate(-konum[0], -konum[1]);
         for (Rect r : kutular) c.drawRect(r, siyah);
+        long simdi = SystemClock.uptimeMillis();
+        boolean suruyor = false;
+        for (Hareket h : seritler) {
+            int ust = h.ortUst(simdi), alt = h.ortAlt(simdi);
+            if (ust < alt) c.drawRect(h.sol, ust, h.sag, alt, siyah);
+            suruyor |= h.hareketli(simdi);
+        }
+        // Yeni ölçüm gelmese de ekranın kendi hızında tahminle kaymaya devam et.
+        if (suruyor) postInvalidateOnAnimation();
     }
 }

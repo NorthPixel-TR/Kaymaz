@@ -78,11 +78,25 @@ final class Kurallar {
         return false;
     }
 
+    /** Tek sorguda aranabilen, bilinen oynatıcı kimlikleri (tam tarama beklenmeden yakalamak için). */
+    static String[] oynaticiIdleri(String paket) {
+        if (instagram(paket)) return new String[]{paket + ":id/clips_viewer_view_pager"};
+        if (youtube(paket)) return new String[]{paket + ":id/reel_recycler"};
+        return new String[0];
+    }
+
+    /** "Shorts" raf başlığı ya da sekmesi (kapak değil). */
+    static boolean shortsBasligi(CharSequence metin) {
+        if (metin == null) return false;
+        String s = metin.toString().trim().toLowerCase(Locale.ROOT);
+        return s.equals("shorts") || s.startsWith("shorts,");
+    }
+
     /** YouTube'da bu metin bir Shorts kapağına, adına ya da "Shorts" sekmesine mi ait? */
     static boolean shortsMetni(CharSequence metin) {
         if (metin == null || metin.length() == 0) return false;
         String s = metin.toString().trim().toLowerCase(Locale.ROOT);
-        if (s.equals("shorts") || s.startsWith("shorts,")) return true;
+        if (shortsBasligi(s)) return true;
         // Yalnızca sonuna bak: başlığında "shorts" geçen normal videolar örtülmesin.
         return SHORT_SONU.matcher(s.length() > 45 ? s.substring(s.length() - 45) : s).find();
     }

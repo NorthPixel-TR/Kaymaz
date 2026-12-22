@@ -6,25 +6,71 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.util.SparseIntArray;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
-/** Ekranı izleyip Reels/Shorts/TikTok'u kapatan, Shorts kapaklarını karartan servis. */
+/**
+ * Reels/Shorts/TikTok'u kapatan, Shorts kapaklarını karartan servis.
+ * Üç iş parçacığı: tarayıcı neyin nerede olduğunu bulur, {@link Takip} bulunanı kare kare izler,
+ * ana iş parçacığı yalnızca çizer. Böylece yavaş tarama çizimi bekletmez.
+ */
 public class Bekci extends AccessibilityService {
     private static final int EN_COK_OGE = 3000;
-    private static final long TARAMA_ARASI = 50, NABIZ = 350, PERDE_SURESI = 900, GERI_ARASI = 600, YENI_OLAY = 3000;
+    private static final long TARAMA_ARASI = 60, TAM_TARAMA_ARASI = 400, NABIZ = 350;
+    private static final long PERDE_SURESI = 900, GERI_ARASI = 600, YENI_OLAY = 3000;
 
-    private final Handler el = new Handler(Looper.getMainLooper());
+    private final Handler ana = new Handler(Looper.getMainLooper());
+
+    // --- Ana iş parçacığı ---
+    private WindowManager wm;
+    private Perde perde;
+    private boolean perdeEkli, youtubeAcik;
+    private long perdeBitis;
+    private final Runnable perdeGuncelle = new Runnable() {
+        @Override public void run() { perdeGuncelle(); }
+    };
+
+    // --- Tarayıcı iş parçacığı ---
+    private HandlerThread is;
+    private Handler el;
+    private Takip takip;
+    private final Object planKilidi = new Object();
+    private long planlanan;
+    private volatile long sonTarama;
+    private long sonTamTarama, sonHamle, sonEngel;
+    private int deneme;
+    private final Rect ekran = new Rect();
+    private final List<Aday> adaylar = new ArrayList<Aday>();
+    private List<Aday> sonTamAdaylar = new ArrayList<Aday>();
+    /** Kart genişliği -> görülen en büyük boy; yarısı ekran dışında kalan kartları tam örtmek için. */
+    private final SparseIntArray boylar = new SparseIntArray();
+    private boolean oynaticiVar, webYoutube;
+    private int sayilan;
+
+    private static final class Aday {
+        final AccessibilityNodeInfo oge;
+        final Rect yer, gorus;
+        final boolean baslik;
+        Aday(AccessibilityNodeInfo oge, Rect yer, Rect gorus, boolean baslik) {
+            this.oge = oge; this.yer = yer; this.gorus = gorus; this.baslik = baslik;
+        }
+    }
+
     private final Runnable tarama = new Runnable() {
         @Override public void run() {
+            synchronized (planKilidi) { planlanan = 0; }
             try {
                 tara();
             } catch (RuntimeException e) {
@@ -32,66 +78,72 @@ public class Bekci extends AccessibilityService {
                 Log.w("KAYMAZ", "tarama atlandi", e);
                 planla(NABIZ);
             }
+            sonTarama = SystemClock.uptimeMillis();
         }
     };
-    private WindowManager wm;
-    private Perde perde;
-    private boolean perdeEkli;
-    private long planlanan, sonTarama, perdeBitis, sonHamle, sonEngel;
-    private int deneme;
-
-    // Bir taramanın sonuçları
-    private final List<Rect> kutular = new ArrayList<Rect>();
-    private final Rect ekran = new Rect();
-    private boolean oynaticiVar, webYoutube;
-    private int sayilan;
 
     @Override protected void onServiceConnected() {
+        if (is != null) return;
         // Yalnızca bu uygulamalardan olay al; diğerleri (mesajlaşma, banka...) bizi uyandırmaz.
         AccessibilityServiceInfo bilgi = getServiceInfo();
         bilgi.packageNames = Kurallar.izlenenler();
         setServiceInfo(bilgi);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         perde = new Perde(this);
+        is = new HandlerThread("kaymaz-tarama");
+        is.start();
+        el = new Handler(is.getLooper());
+        takip = new Takip(perde, new Runnable() {
+            @Override public void run() { planla(0); }
+        });
         planla(0);
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
+        if (takip == null) return;
         CharSequence p = e.getPackageName();
         if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && p != null
                 && Kurallar.tamamenYasak(p.toString())) {
             perdeyiCek();
         }
+        if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) takip.uyan();
         planla(Math.max(0, sonTarama + TARAMA_ARASI - SystemClock.uptimeMillis()));
     }
 
     @Override public void onInterrupt() {}
 
     @Override public void onDestroy() {
-        el.removeCallbacksAndMessages(null);
+        if (is != null) {
+            is.quit();
+            takip.kapat();
+        }
+        ana.removeCallbacksAndMessages(null);
         perdeyiKaldir();
         super.onDestroy();
     }
 
     /** Daha erken bir tarama zaten sıradaysa dokunmaz; böylece kaydırırken tarama hiç ertelenmez. */
     private void planla(long gecikme) {
-        if (perde == null) return;
-        long zaman = SystemClock.uptimeMillis() + gecikme;
-        if (planlanan != 0 && planlanan <= zaman) return;
-        el.removeCallbacks(tarama);
-        planlanan = zaman;
-        el.postAtTime(tarama, zaman);
+        synchronized (planKilidi) {
+            long zaman = SystemClock.uptimeMillis() + gecikme;
+            if (planlanan != 0 && planlanan <= zaman) return;
+            el.removeCallbacks(tarama);
+            planlanan = zaman;
+            el.postAtTime(tarama, zaman);
+        }
     }
 
+    // ---------------------------------------------------------------- tarama
+
     private void tara() {
-        planlanan = 0;
-        sonTarama = SystemClock.uptimeMillis();
-        kutular.clear();
         DisplayMetrics olcu = new DisplayMetrics();
         wm.getDefaultDisplay().getRealMetrics(olcu);
+        if (ekran.width() != olcu.widthPixels) boylar.clear();
         ekran.set(0, 0, olcu.widthPixels, olcu.heightPixels);
+        adaylar.clear();
 
-        boolean ilgiliVar = false, yasakVar = false;
+        boolean tamZamani = SystemClock.uptimeMillis() - sonTamTarama >= TAM_TARAMA_ARASI;
+        boolean ilgiliVar = false, yasakVar = false, yt = false;
         int klavyeUstu = Integer.MAX_VALUE;
         for (AccessibilityWindowInfo w : getWindows()) {
             if (w.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
@@ -110,40 +162,56 @@ public class Bekci extends AccessibilityService {
                 continue;
             }
             oynaticiVar = false;
-            sayilan = 0;
             webYoutube = false;
+            sayilan = 0;
             if (Kurallar.tarayici(paket)) adresBak(kok, 0);
-            if (!oynaticiVar && (!Kurallar.tarayici(paket) || webYoutube)) {
+            boolean ort = Kurallar.youtube(paket) || webYoutube;
+            yt |= ort;
+            if (!oynaticiVar) hizliBak(kok, paket, ort);
+            if (!oynaticiVar && tamZamani && (ort || !Kurallar.tarayici(paket))) {
                 sayilan = 0;
-                gez(kok, paket, Kurallar.youtube(paket) || webYoutube, 0);
+                gez(kok, paket, ort, new Rect(ekran), 0);
             }
             if (oynaticiVar) engelle(false);
         }
         if (yasakVar) engelle(true);
 
-        long simdi = SystemClock.uptimeMillis();
-        if (simdi < perdeBitis) {
-            perdeyiGoster();
-            perde.tamKapat();
-        } else {
-            // Bildirim paneli açıkken panelin üstünü karalama.
-            AccessibilityNodeInfo etkin = kutular.isEmpty() ? null : getRootInActiveWindow();
-            boolean panel = etkin != null && "com.android.systemui".contentEquals(
-                    etkin.getPackageName() == null ? "" : etkin.getPackageName());
-            List<Rect> son = new ArrayList<Rect>();
-            for (Rect r : kutular) {
-                r.bottom = Math.min(r.bottom, klavyeUstu);
-                if (!panel && r.top < r.bottom) son.add(r);
-            }
-            if (son.isEmpty()) {
-                perdeyiKaldir();
-            } else {
-                perde.ort(son);
-                perdeyiGoster();
+        if (tamZamani) {
+            sonTamTarama = SystemClock.uptimeMillis();
+            sonTamAdaylar = new ArrayList<Aday>(adaylar);
+        } else if (yt) {
+            // Hızlı bakış her şeyi bulamayabilir; son tam taramanın bulduklarını da koru.
+            for (Aday a : sonTamAdaylar) {
+                if (varMi(a.oge)) continue;
+                // Kopyasını tazele: asıl öge o sırada Takip tarafından kullanılıyor olabilir.
+                AccessibilityNodeInfo n = AccessibilityNodeInfo.obtain(a.oge);
+                if (n.refresh() && n.isVisibleToUser() && !sinir(n).isEmpty()) ekle(new Aday(n, sinir(n), a.gorus, a.baslik));
             }
         }
+        // Bildirim paneli açıkken panelin üstünü karalama.
+        AccessibilityNodeInfo etkin = adaylar.isEmpty() ? null : getRootInActiveWindow();
+        if (etkin != null && etkin.getPackageName() != null
+                && "com.android.systemui".contentEquals(etkin.getPackageName())) adaylar.clear();
+        yayinla(yt, klavyeUstu);
+
         // İzlenen uygulama açık değilse dur; yeni bir olay bizi uyandırır.
-        if (ilgiliVar || perdeEkli) planla(NABIZ);
+        if (ilgiliVar) planla(NABIZ);
+    }
+
+    /** Bütün ağacı gezmeden, tek sorguluk aramalarla bak. */
+    private void hizliBak(AccessibilityNodeInfo kok, String paket, boolean ort) {
+        for (String id : Kurallar.oynaticiIdleri(paket)) {
+            for (AccessibilityNodeInfo n : kok.findAccessibilityNodeInfosByViewId(id)) {
+                if (oynaticiMi(n)) {
+                    oynaticiVar = true;
+                    return;
+                }
+            }
+        }
+        if (!ort) return;
+        for (AccessibilityNodeInfo n : kok.findAccessibilityNodeInfosByText("short")) {
+            if (n.isVisibleToUser() && shorts(n)) adayYap(n, gorusBul(n));
+        }
     }
 
     private void adresBak(AccessibilityNodeInfo n, int derinlik) {
@@ -160,27 +228,64 @@ public class Bekci extends AccessibilityService {
         for (int i = 0; i < n.getChildCount(); i++) adresBak(n.getChild(i), derinlik + 1);
     }
 
-    private void gez(AccessibilityNodeInfo n, String paket, boolean ort, int derinlik) {
+    private void gez(AccessibilityNodeInfo n, String paket, boolean ort, Rect gorus, int derinlik) {
         if (n == null || oynaticiVar || derinlik > 60 || sayilan++ > EN_COK_OGE) return;
-        if (Kurallar.oynatici(paket, n.getViewIdResourceName()) && n.isVisibleToUser()) {
-            Rect r = sinir(n);
-            if (r.height() * 2 > ekran.height() && r.width() * 2 > ekran.width()) {
-                oynaticiVar = true;
-                return;
+        if (Kurallar.oynatici(paket, n.getViewIdResourceName()) && oynaticiMi(n)) {
+            oynaticiVar = true;
+            return;
+        }
+        if (ort && n.isVisibleToUser() && shorts(n) && adayYap(n, gorus)) return;
+        if (ort && n.isScrollable()) gorus = listeyse(n, gorus);
+        for (int i = 0; i < n.getChildCount(); i++) gez(n.getChild(i), paket, ort, gorus, derinlik + 1);
+    }
+
+    private boolean oynaticiMi(AccessibilityNodeInfo n) {
+        if (!n.isVisibleToUser()) return false;
+        Rect r = sinir(n);
+        return r.height() * 2 > ekran.height() && r.width() * 2 > ekran.width();
+    }
+
+    private static boolean shorts(AccessibilityNodeInfo n) {
+        return Kurallar.shortsMetni(n.getContentDescription()) || Kurallar.shortsMetni(n.getText());
+    }
+
+    /** Dikey liste ise görüş alanını ona daraltır; yatay Shorts rafı (alçak olduğu için) sayılmaz. */
+    private Rect listeyse(AccessibilityNodeInfo n, Rect gorus) {
+        Rect r = sinir(n);
+        return r.height() * 5 > ekran.height() * 2 ? r : gorus;
+    }
+
+    private Rect gorusBul(AccessibilityNodeInfo n) {
+        AccessibilityNodeInfo u = n.getParent();
+        for (int i = 0; u != null && i < 25; i++, u = u.getParent()) {
+            if (u.isScrollable()) {
+                Rect r = listeyse(u, null);
+                if (r != null) return r;
             }
         }
-        if (ort && n.isVisibleToUser()
-                && (Kurallar.shortsMetni(n.getContentDescription()) || Kurallar.shortsMetni(n.getText()))) {
-            Rect r = sinir(n);
-            AccessibilityNodeInfo ust = n.isClickable() ? null : n.getParent();
-            if (ust != null && ust.isClickable()) r.union(sinir(ust));
-            // Neredeyse tüm ekranı kaplayan bir şey kapak değildir.
-            if (!r.isEmpty() && (long) r.width() * r.height() * 100 < (long) ekran.width() * ekran.height() * 85) {
-                kutular.add(r);
-                return;
-            }
-        }
-        for (int i = 0; i < n.getChildCount(); i++) gez(n.getChild(i), paket, ort, derinlik + 1);
+        return new Rect(ekran);
+    }
+
+    private boolean adayYap(AccessibilityNodeInfo n, Rect gorus) {
+        boolean baslik = Kurallar.shortsBasligi(n.getContentDescription()) || Kurallar.shortsBasligi(n.getText());
+        AccessibilityNodeInfo ust = n.isClickable() ? null : n.getParent();
+        if (ust != null && ust.isClickable()) n = ust;
+        Rect r = sinir(n);
+        // Neredeyse tüm ekranı kaplayan bir şey kapak değildir.
+        if (r.isEmpty() || (long) r.width() * r.height() * 100 >= (long) ekran.width() * ekran.height() * 85) return false;
+        ekle(new Aday(n, r, gorus, baslik));
+        return true;
+    }
+
+    private boolean varMi(AccessibilityNodeInfo n) {
+        for (Aday b : adaylar) if (b.oge.equals(n)) return true;
+        return false;
+    }
+
+    private void ekle(Aday a) {
+        if (varMi(a.oge)) return;
+        for (Aday b : adaylar) if (b.yer.contains(a.yer)) return;
+        adaylar.add(a);
     }
 
     private Rect sinir(AccessibilityNodeInfo n) {
@@ -190,9 +295,102 @@ public class Bekci extends AccessibilityService {
         return r;
     }
 
+    // ---------------------------------------------------------------- satırlara ayırma
+
+    private void yayinla(final boolean yt, int klavyeUstu) {
+        long an = SystemClock.uptimeMillis();
+        final List<Rect> kutular = new ArrayList<Rect>();
+        List<Aday> basliklar = new ArrayList<Aday>();
+        List<List<Aday>> satirlar = new ArrayList<List<Aday>>();
+        Collections.sort(adaylar, new Comparator<Aday>() {
+            @Override public int compare(Aday a, Aday b) { return Integer.compare(a.yer.top, b.yer.top); }
+        });
+        for (Aday a : adaylar) {
+            if (a.baslik) {
+                // Raf başlığı ekran boyuncadır; dar olanlar alt menüdeki gibi sabit düğmelerdir.
+                if (a.yer.width() * 10 > ekran.width() * 6) basliklar.add(a);
+                else if (a.yer.top < klavyeUstu) kutular.add(a.yer);
+                continue;
+            }
+            List<Aday> yeri = null;
+            for (List<Aday> s : satirlar) {
+                Rect b = s.get(0).yer;
+                int kesisim = Math.min(b.bottom, a.yer.bottom) - Math.max(b.top, a.yer.top);
+                if (kesisim * 2 > Math.min(b.height(), a.yer.height())) yeri = s;
+            }
+            if (yeri == null) satirlar.add(yeri = new ArrayList<Aday>());
+            yeri.add(a);
+        }
+
+        List<Takip.Serit> seritler = new ArrayList<Takip.Serit>();
+        for (List<Aday> s : satirlar) {
+            Rect yer = new Rect(s.get(0).yer), gorus = s.get(0).gorus;
+            int boy = 0;
+            List<AccessibilityNodeInfo> ogeler = new ArrayList<AccessibilityNodeInfo>();
+            for (Aday a : s) {
+                yer.union(a.yer);
+                boy = Math.max(boy, kartBoyu(a));
+                ogeler.add(a.oge);
+            }
+            int ustPay = 0;
+            for (int i = basliklar.size() - 1; i >= 0; i--) {
+                int fark = yer.top - basliklar.get(i).yer.top;
+                if (fark >= 0 && fark < boy) {
+                    ustPay = Math.max(ustPay, fark);
+                    basliklar.remove(i);
+                }
+            }
+            // Raf satırıysa kart aralarından da görüntü sızmasın diye boydan boya ört.
+            boolean raf = s.size() > 1 || ustPay > 0;
+            Rect ilk = s.get(0).yer;
+            seritler.add(serit(ogeler, raf ? gorus.left : yer.left, raf ? gorus.right : yer.right,
+                    ilk, boy, ustPay, 0, gorus, klavyeUstu, an));
+        }
+        // Kartları henüz görünmeyen başlık: altını şimdiden ört.
+        for (Aday a : basliklar) {
+            int alt = 0;
+            for (int i = 0; i < boylar.size(); i++) alt = Math.max(alt, boylar.valueAt(i));
+            boolean altta = a.yer.bottom + ekran.height() / 5 > a.gorus.bottom;
+            seritler.add(serit(new ArrayList<AccessibilityNodeInfo>(Collections.singletonList(a.oge)),
+                    a.gorus.left, a.gorus.right, a.yer, a.yer.height(), 0,
+                    altta ? (alt > 0 ? alt : ekran.width() / 3) : 0, a.gorus, klavyeUstu, an));
+        }
+        takip.yerlestir(seritler);
+        ana.post(new Runnable() {
+            @Override public void run() {
+                youtubeAcik = yt;
+                perde.ort(kutular);
+                perdeGuncelle();
+            }
+        });
+    }
+
+    private Takip.Serit serit(List<AccessibilityNodeInfo> ogeler, int sol, int sag, Rect ilk, int boy,
+                              int ustPay, int altPay, Rect gorus, int klavyeUstu, long an) {
+        int alt = Math.min(gorus.bottom, klavyeUstu);
+        return new Takip.Serit(ogeler, new Hareket(sol, sag, boy, ustPay, altPay, gorus.top, alt,
+                Hareket.gercekUst(ilk.top, ilk.bottom, gorus.top, gorus.bottom, boy), 0, an));
+    }
+
+    private int kartBoyu(Aday a) {
+        int g = a.yer.width(), boy = a.yer.height();
+        if (!Hareket.kirpik(a.yer.top, a.yer.bottom, a.gorus.top, a.gorus.bottom)) {
+            boylar.put(g, boy);
+            return boy;
+        }
+        int bilinen = boylar.get(g, 0);
+        // Yandan kırpık kartın genişliği yanıltır; tahmini yalnızca dar kartlar için yap.
+        if (bilinen == 0 && g * 2 < ekran.width()) bilinen = g * 16 / 9;
+        return Math.max(boy, bilinen);
+    }
+
+    // ---------------------------------------------------------------- engelleme ve perde
+
     private void engelle(boolean dogrudanAnaEkran) {
         long simdi = SystemClock.uptimeMillis();
-        perdeyiCek();
+        ana.post(new Runnable() {
+            @Override public void run() { perdeyiCek(); }
+        });
         if (simdi - sonHamle < GERI_ARASI) return;
         if (simdi - sonEngel > YENI_OLAY) {
             Sayac.artir(this);
@@ -206,10 +404,18 @@ public class Bekci extends AccessibilityService {
     }
 
     private void perdeyiCek() {
-        if (perde == null) return;
         perdeBitis = SystemClock.uptimeMillis() + PERDE_SURESI;
-        perde.tamKapat();
-        perdeyiGoster();
+        perdeGuncelle();
+    }
+
+    private void perdeGuncelle() {
+        long kalan = perdeBitis - SystemClock.uptimeMillis();
+        ana.removeCallbacks(perdeGuncelle);
+        perde.tam(kalan > 0);
+        if (kalan > 0) ana.postDelayed(perdeGuncelle, kalan + 1);
+        // YouTube açıkken perde hep hazır bekler; raf görününce pencere açma gecikmesi olmaz.
+        if (kalan > 0 || youtubeAcik) perdeyiGoster();
+        else perdeyiKaldir();
     }
 
     private void perdeyiGoster() {
