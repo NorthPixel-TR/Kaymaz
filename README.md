@@ -21,11 +21,13 @@
 1. APK'yı indirip kur.
 2. KAYMAZ'ı aç, **Erişilebilirlik ayarlarını aç** düğmesine bas ve KAYMAZ'ı etkinleştir.
 3. "Kısıtlı ayar" uyarısı çıkarsa: **Uygulama bilgisi → ⋮ → Kısıtlanmış ayarlara izin ver**, sonra 2. adıma dön.
-4. Pil ayarını **Kısıtlanmamış** yap.
+4. Pil ayarını **Kısıtlanmamış** yap. Xiaomi, Redmi ve POCO'da otomatik başlatmayı da aç.
+
+Ayarlarda "hatalı çalışıyor" yazarsa KAYMAZ'ı erişilebilirlikte kapatıp yeniden aç. Tekrarlarsa uygulamadaki **Hata raporunu paylaş** düğmesini kullan.
 
 ## Gizlilik
 
-KAYMAZ, ekrandaki Shorts ve Reels'i bulmak için erişilebilirlik iznini kullanır. İnternet izni yoktur; telefondan dışarı veri gönderemez. Yalnızca engelleme sayısını telefonda tutar.
+KAYMAZ, ekrandaki Shorts ve Reels'i bulmak için erişilebilirlik iznini kullanır. İnternet izni yoktur; telefondan dışarı veri gönderemez. Yalnızca engelleme sayısını ve varsa son hataların teknik kaydını telefonda tutar; kaydı sen paylaşmadıkça kimse göremez.
 
 ## Bilinen sınırlar
 

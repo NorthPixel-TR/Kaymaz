@@ -2,6 +2,7 @@ package app.kaymaz;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.os.Build;
@@ -10,7 +11,6 @@ import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
-import android.util.Log;
 import android.util.SparseIntArray;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
@@ -31,6 +31,9 @@ public class Bekci extends AccessibilityService {
     private static final long TARAMA_ARASI = 60, TAM_TARAMA_ARASI = 400, NABIZ = 350;
     private static final long PERDE_SURESI = 900, GERI_ARASI = 600, YENI_OLAY = 3000;
 
+    /** Ayarlarda açık görünse de servis ölmüş olabilir; ekran gerçeği buradan öğrenir. */
+    static volatile boolean calisiyor;
+
     private final Handler ana = new Handler(Looper.getMainLooper());
 
     // --- Ana iş parçacığı ---
@@ -39,7 +42,13 @@ public class Bekci extends AccessibilityService {
     private boolean perdeEkli, youtubeAcik;
     private long perdeBitis;
     private final Runnable perdeGuncelle = new Runnable() {
-        @Override public void run() { perdeGuncelle(); }
+        @Override public void run() {
+            try {
+                perdeGuncelle();
+            } catch (RuntimeException e) {
+                Rapor.atlatildi(Bekci.this, "perde", e);
+            }
+        }
     };
 
     // --- Tarayıcı iş parçacığı ---
@@ -75,7 +84,7 @@ public class Bekci extends AccessibilityService {
                 tara();
             } catch (RuntimeException e) {
                 // Pencere tarama sırasında kapanabilir; bekçi çökmesin, sonraki turda yine baksın.
-                Log.w("KAYMAZ", "tarama atlandi", e);
+                Rapor.atlatildi(Bekci.this, "tarama", e);
                 planla(NABIZ);
             }
             sonTarama = SystemClock.uptimeMillis();
@@ -83,43 +92,68 @@ public class Bekci extends AccessibilityService {
     };
 
     @Override protected void onServiceConnected() {
-        if (is != null) return;
+        Rapor.kur(this);
+        // Android aynı servisi yeniden bağlayabilir; eski pencere ve iş parçacıkları artık geçersizdir.
+        temizle();
         // Yalnızca bu uygulamalardan olay al; diğerleri (mesajlaşma, banka...) bizi uyandırmaz.
         AccessibilityServiceInfo bilgi = getServiceInfo();
-        bilgi.packageNames = Kurallar.izlenenler();
-        setServiceInfo(bilgi);
+        if (bilgi != null) {
+            bilgi.packageNames = Kurallar.izlenenler();
+            setServiceInfo(bilgi);
+        }
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         perde = new Perde(this);
         is = new HandlerThread("kaymaz-tarama");
         is.start();
         el = new Handler(is.getLooper());
         takip = new Takip(perde, new Runnable() {
-            @Override public void run() { planla(0); }
+            @Override public void run() { planla(siradakiTarama()); }
         });
+        calisiyor = true;
         planla(0);
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
-        if (takip == null) return;
+        if (!calisiyor) return;
         CharSequence p = e.getPackageName();
         if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && p != null
                 && Kurallar.tamamenYasak(p.toString())) {
-            perdeyiCek();
+            perdeBitis = SystemClock.uptimeMillis() + PERDE_SURESI;
+            perdeGuncelle.run();
         }
         if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) takip.uyan();
-        planla(Math.max(0, sonTarama + TARAMA_ARASI - SystemClock.uptimeMillis()));
+        planla(siradakiTarama());
+    }
+
+    /** Taramalar arka arkaya binmesin: işlemciyi yormak telefonun bizi öldürmesine yol açar. */
+    private long siradakiTarama() {
+        return Math.max(0, sonTarama + TARAMA_ARASI - SystemClock.uptimeMillis());
     }
 
     @Override public void onInterrupt() {}
 
     @Override public void onDestroy() {
+        temizle();
+        super.onDestroy();
+    }
+
+    @Override public boolean onUnbind(Intent i) {
+        temizle();
+        return super.onUnbind(i);
+    }
+
+    private void temizle() {
+        calisiyor = false;
         if (is != null) {
             is.quit();
             takip.kapat();
+            is = null;
         }
         ana.removeCallbacksAndMessages(null);
         perdeyiKaldir();
-        super.onDestroy();
+        youtubeAcik = false;
+        perdeBitis = 0;
+        synchronized (planKilidi) { planlanan = 0; }
     }
 
     /** Daha erken bir tarama zaten sıradaysa dokunmaz; böylece kaydırırken tarama hiç ertelenmez. */
@@ -358,9 +392,10 @@ public class Bekci extends AccessibilityService {
         takip.yerlestir(seritler);
         ana.post(new Runnable() {
             @Override public void run() {
+                if (!calisiyor) return;
                 youtubeAcik = yt;
                 perde.ort(kutular);
-                perdeGuncelle();
+                perdeGuncelle.run();
             }
         });
     }
@@ -389,7 +424,10 @@ public class Bekci extends AccessibilityService {
     private void engelle(boolean dogrudanAnaEkran) {
         long simdi = SystemClock.uptimeMillis();
         ana.post(new Runnable() {
-            @Override public void run() { perdeyiCek(); }
+            @Override public void run() {
+                perdeBitis = SystemClock.uptimeMillis() + PERDE_SURESI;
+                perdeGuncelle.run();
+            }
         });
         if (simdi - sonHamle < GERI_ARASI) return;
         if (simdi - sonEngel > YENI_OLAY) {
@@ -403,12 +441,8 @@ public class Bekci extends AccessibilityService {
         deneme++;
     }
 
-    private void perdeyiCek() {
-        perdeBitis = SystemClock.uptimeMillis() + PERDE_SURESI;
-        perdeGuncelle();
-    }
-
     private void perdeGuncelle() {
+        if (!calisiyor) return; // Servis kapandıktan sonra pencere açmaya çalışmak çökertir.
         long kalan = perdeBitis - SystemClock.uptimeMillis();
         ana.removeCallbacks(perdeGuncelle);
         perde.tam(kalan > 0);
@@ -439,6 +473,10 @@ public class Bekci extends AccessibilityService {
     private void perdeyiKaldir() {
         if (!perdeEkli) return;
         perdeEkli = false;
-        wm.removeViewImmediate(perde);
+        try {
+            wm.removeViewImmediate(perde);
+        } catch (IllegalArgumentException e) {
+            // Servis koparken pencereyi Android bizden önce kaldırmış olabilir; istediğimiz de buydu.
+        }
     }
 }

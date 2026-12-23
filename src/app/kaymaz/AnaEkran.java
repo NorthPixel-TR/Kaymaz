@@ -1,12 +1,14 @@
 package app.kaymaz;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -25,6 +27,7 @@ public class AnaEkran extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Rapor.kur(this);
         LinearLayout k = new LinearLayout(this);
         k.setOrientation(LinearLayout.VERTICAL);
         k.setPadding(dp(24), dp(24), dp(24), dp(32));
@@ -56,8 +59,19 @@ public class AnaEkran extends Activity {
 
         LinearLayout p = kart(k);
         yazi(p, "Bekçi uyuyakalmasın", 18, Color.WHITE, true);
-        yazi(p, "Bazı telefonlar arka plandaki uygulamaları kapatır. Uygulama bilgisi › Pil bölümünden \"Kısıtlanmamış\"ı seç.", 16, GRI, false);
+        yazi(p, "Bazı cihazlar arka plandaki uygulamaları öldürür ve ayarlarda \"hatalı çalışıyor\" yazar. Uygulama bilgisi › Pil bölümünden \"Kısıtlanmamış\"ı (Xiaomi'de \"Kısıtlama yok\") seç.", 16, GRI, false);
         dugme(p, "Pil ayarı için uygulama bilgisi", bilgi());
+        Intent oto = new Intent().setComponent(new ComponentName("com.miui.securitycenter",
+                "com.miui.permcenter.autostart.AutoStartManagementActivity"));
+        if ("xiaomi".equalsIgnoreCase(Build.MANUFACTURER)) {
+            yazi(p, "Xiaomi, Redmi ve POCO'da KAYMAZ için otomatik başlatmayı da aç.", 16, GRI, false);
+            dugme(p, "Otomatik başlatmayı aç", oto);
+        }
+
+        LinearLayout h = kart(k);
+        yazi(h, "Yine mi durdu?", 18, Color.WHITE, true);
+        yazi(h, "Rapor cihaz modelini ve hatanın yerini içerir, ne izlediğini içermez. Sen paylaşmadıkça telefondan çıkmaz.", 16, GRI, false);
+        dugme(h, "Hata raporunu paylaş", null);
 
         ScrollView s = new ScrollView(this);
         s.setFitsSystemWindows(true);
@@ -67,10 +81,20 @@ public class AnaEkran extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        goster();
+        // Servis, süreçle birlikte biraz geç bağlanabilir; "takıldı" demeden önce bir daha bak.
+        durum.postDelayed(new Runnable() {
+            @Override public void run() { goster(); }
+        }, 1500);
+    }
+
+    private void goster() {
         boolean a = acik();
-        durum.setText(a ? "Bekçi görevde" : "Bekçi uyuyor, henüz koruma yok");
-        durum.setTextColor(a ? LIME : KIRMIZI);
-        kurulum.setVisibility(a ? View.GONE : View.VISIBLE);
+        boolean c = Bekci.calisiyor;
+        durum.setText(a && c ? "Bekçi görevde" : a ? "Bekçi takıldı: erişilebilirlikte KAYMAZ'ı kapatıp yeniden aç"
+                : "Bekçi uyuyor, henüz koruma yok");
+        durum.setTextColor(a && c ? LIME : KIRMIZI);
+        kurulum.setVisibility(a && c ? View.GONE : View.VISIBLE);
         sayac.setText("Bugün " + Sayac.bugun(this) + " kez engellendi, toplam " + Sayac.toplam(this));
     }
 
@@ -126,7 +150,15 @@ public class AnaEkran extends Activity {
         b.setTextColor(0xFF0B0B0F);
         b.setBackground(zemin(LIME, 14));
         b.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { startActivity(i); }
+            @Override public void onClick(View v) {
+                try {
+                    startActivity(i != null ? i : Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, Rapor.metin(AnaEkran.this)), "Hata raporu"));
+                } catch (ActivityNotFoundException | SecurityException e) {
+                    // Üretici bu ayar ekranını kaldırmış ya da kilitlemiş olabilir.
+                    startActivity(bilgi());
+                }
+            }
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(52));
         lp.topMargin = dp(8);

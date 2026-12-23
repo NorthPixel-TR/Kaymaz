@@ -11,7 +11,7 @@ import java.util.List;
 
 /** Bulunan Shorts satırlarını her karede izler. Satır başına tek öge sorulduğu için hızlıdır. */
 final class Takip implements Choreographer.FrameCallback {
-    private static final long SAKIN_ARALIK = 40, SAKINLESME = 500;
+    private static final long SAKIN_ARALIK = 40, GIZLI_ARALIK = 200, SAKINLESME = 500;
 
     /** Bir satır: konumu ve onu ölçmek için sorulabilecek ögeler. */
     static final class Serit {
@@ -85,6 +85,18 @@ final class Takip implements Choreographer.FrameCallback {
 
     @Override public void doFrame(long zaman) {
         kareBekliyor = false;
+        try {
+            izle();
+        } catch (RuntimeException e) {
+            // Bir satır izlenemedi diye bütün koruma çökmesin; tarama satırları yeniden bulur.
+            Rapor.atlatildi(perde.getContext(), "takip", e);
+            seritler = new ArrayList<Serit>();
+            yayinla();
+            kayipVar.run();
+        }
+    }
+
+    private void izle() {
         boolean kayip = false;
         for (int i = seritler.size() - 1; i >= 0; i--) {
             if (!olc(seritler.get(i))) {
@@ -96,7 +108,12 @@ final class Takip implements Choreographer.FrameCallback {
         if (kayip) kayipVar.run();
         if (seritler.isEmpty()) return;
         if (SystemClock.uptimeMillis() - sonHareket < SAKINLESME) kareIste();
-        else el.postDelayed(sakinTur, SAKIN_ARALIK);
+        else el.postDelayed(sakinTur, hepsiGizli() ? GIZLI_ARALIK : SAKIN_ARALIK);
+    }
+
+    private boolean hepsiGizli() {
+        for (Serit s : seritler) if (!s.gizli) return false;
+        return true;
     }
 
     private boolean olc(Serit s) {
