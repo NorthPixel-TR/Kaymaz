@@ -116,7 +116,7 @@ public class AnaEkran extends Activity {
         long acik = Kilit.kalanAcik(this);
         if (!Kilit.aktif(this)) {
             yazi(l, "Kilit", 18, Color.WHITE, true);
-            yazi(l, "Zayıf anında KAYMAZ'ı kapatma, izinlerini alma ve silme ekranlarından seni geri atar. Ayarlarda KAYMAZ'ın adı geçen listeler de kapanır. Açmanın iki yolu olur: 24 saat beklemek ya da arkadaşının şifresi.\n\nÖnce pil ve otomatik başlatma ayarlarını bitir; kilitliyken o sayfaya da giremezsin.", 16, GRI, false);
+            yazi(l, "Zayıf anında KAYMAZ'ı kapatma, izinlerini alma ve silme ekranlarından seni geri atar. Ayarlarda KAYMAZ'ın adı geçen listeler de kapanır. Şifre gerekmez: ders modu süresi bitince kendiliğinden açılır.\n\nÖnce pil ve otomatik başlatma ayarlarını bitir; kilitliyken o sayfaya da giremezsin.", 16, GRI, false);
             dugme(l, "Kilidi kur", new Runnable() { @Override public void run() { kilitKur(); } });
         } else if (acik > 0) {
             yazi(l, "Kapı açık: " + Kilit.dakika(acik) + " dakika", 18, KIRMIZI, true);
@@ -142,12 +142,13 @@ public class AnaEkran extends Activity {
                 denemeAn = SystemClock.elapsedRealtime();
                 startActivity(bilgi());
             } });
-            if (Kilit.istekVar(this)) {
-                long dk = Kilit.dakika(Kilit.kalanBekleme(this));
-                yazi(l, "Kapı " + dk / 60 + " saat " + dk % 60 + " dakika sonra 1 saatliğine açılacak. O zamana kadar fikrin değişirse vazgeç.", 16, GRI, false);
+            if (Kilit.ders(this)) {
+                yazi(l, "Ders modu: " + sure(Kilit.dakika(Kilit.kalanDers(this))) + " kaldı. Sonra kilit kendiliğinden kalkar.", 16, GRI, false);
+            } else if (Kilit.istekVar(this)) {
+                yazi(l, "Kapı " + sure(Kilit.dakika(Kilit.kalanBekleme(this))) + " sonra bir süreliğine açılacak. O zamana kadar fikrin değişirse vazgeç.", 16, GRI, false);
                 dugme(l, "Vazgeçtim, kilitli kalsın", new Runnable() { @Override public void run() { Kilit.hemenKilitle(AnaEkran.this); goster(); } });
             } else {
-                yazi(l, "Kapatmak istersen istek ver; kapı 24 saat sonra açılır.", 16, GRI, false);
+                yazi(l, "Kapatmak istersen istek ver; kapı " + sure(Kilit.dakika(Kilit.bekleme(this))) + " sonra açılır.", 16, GRI, false);
                 dugme(l, "Kapatma isteği ver", new Runnable() { @Override public void run() { Kilit.iste(AnaEkran.this); goster(); } });
             }
             if (Kilit.sifreVar(this)) dugme(l, "Arkadaş şifresiyle aç", new Runnable() { @Override public void run() { sifreSor(); } });
@@ -171,11 +172,45 @@ public class AnaEkran extends Activity {
 
     private void bildir(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
 
+    private static String sure(long dk) {
+        if (dk < 60) return dk + " dakika";
+        return dk / 60 + " saat" + (dk % 60 == 0 ? "" : " " + dk % 60 + " dakika");
+    }
+
     private void kilitKur() {
         if (!Bekci.calisiyor) {
             bildir("Önce bekçiyi göreve çağır.");
             return;
         }
+        final long[] ders = {Kilit.SAAT * 25 / 60, Kilit.SAAT, 2 * Kilit.SAAT};
+        new AlertDialog.Builder(this).setTitle("Hangi kilit?").setNegativeButton("Vazgeç", null)
+                .setItems(new String[]{"Ders modu: 25 dakika", "Ders modu: 1 saat", "Ders modu: 2 saat",
+                        "Hep kilitli, açmak için 10 dakika bekle", "Hep kilitli, açmak için 24 saat bekle",
+                        "Hep kilitli, 24 saat ya da arkadaş şifresi"}, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int i) {
+                        if (i < 3) onayla(ders[i], 0);
+                        else if (i < 5) onayla(0, i == 3 ? Kilit.KISA_BEKLEME : Kilit.BEKLEME);
+                        else sifreliKur();
+                    }
+                }).show();
+    }
+
+    private void onayla(final long ders, final long bekleme) {
+        String s = sure(Kilit.dakika(ders > 0 ? ders : bekleme));
+        new AlertDialog.Builder(this).setTitle("Kilitleyeyim mi?")
+                .setMessage(ders > 0 ? "KAYMAZ " + s + " boyunca kapatılamaz, erken açma düğmesi yok. Süre bitince kilit kendiliğinden kalkar."
+                        : "KAYMAZ'ı kapatmak için istek verip " + s + " beklemen gerekecek.")
+                .setNegativeButton("Vazgeç", null).setPositiveButton("Kilitle", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        if (ders > 0) Kilit.dersKur(AnaEkran.this, ders);
+                        else Kilit.sifresizKur(AnaEkran.this, bekleme);
+                        Bekci.kilitDegisti();
+                        goster();
+                    }
+                }).show();
+    }
+
+    private void sifreliKur() {
         LinearLayout l = pencereIci();
         yazi(l, "Telefonu arkadaşına ver, şifreyi o yazsın. Boş bırakırsan kapı yalnızca 24 saat bekleyerek açılır.", 16, GRI, false);
         final EditText bir = sifreAlani(l, "Arkadaş şifresi (en az 6 karakter)"), iki = sifreAlani(l, "Şifre tekrar");

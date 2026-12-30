@@ -73,6 +73,7 @@ public class Bekci extends AccessibilityService {
     private volatile long sonBasma = -BASMA_HAFIZASI;
     private final Rect menu = new Rect(), simge = new Rect();
     private int menuSayisi;
+    private volatile boolean ayarIzleniyor;
     private boolean oynaticiVar, webYoutube;
     private int sayilan;
 
@@ -126,7 +127,8 @@ public class Bekci extends AccessibilityService {
     private void izlenenleriAyarla() {
         AccessibilityServiceInfo bilgi = getServiceInfo();
         if (bilgi == null) return;
-        bilgi.packageNames = Kurallar.izlenenler(Kilit.aktif(this));
+        ayarIzleniyor = Kilit.aktif(this);
+        bilgi.packageNames = Kurallar.izlenenler(ayarIzleniyor);
         setServiceInfo(bilgi);
     }
 
@@ -201,6 +203,10 @@ public class Bekci extends AccessibilityService {
 
         boolean tamZamani = SystemClock.uptimeMillis() - sonTamTarama >= TAM_TARAMA_ARASI;
         boolean kilitli = Kilit.kapali(this), menuAcik = false;
+        // Ders modu bitince ayar ekranlarını izlemeyi bırak.
+        if (ayarIzleniyor && !Kilit.aktif(this)) ana.post(new Runnable() {
+            @Override public void run() { kilitDegisti(); }
+        });
         menuSayisi = 0;
         menu.setEmpty();
         simge.setEmpty();

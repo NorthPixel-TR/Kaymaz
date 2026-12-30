@@ -13,17 +13,34 @@ import javax.crypto.spec.PBEKeySpec;
 
 /**
  * Kullanıcının kendi isteğiyle kurduğu kilit: KAYMAZ'ı kapatan ayar ekranlarını kapatır.
- * Çıkış yolu hep vardır: 24 saat bekleyen istek ya da (kurulduysa) arkadaş şifresi.
+ * Çıkış yolu hep vardır: ders modu süresi dolunca kendiliğinden kalkar; diğerleri bekleme isteğiyle
+ * (10 dakika ya da 24 saat) veya kurulduysa arkadaş şifresiyle açılır.
  */
 final class Kilit {
     static final long SAAT = 3600000L, BEKLEME = 24 * SAAT, ACIK_SURE = SAAT, SIFRE_SURESI = SAAT / 4;
+    static final long KISA_BEKLEME = SAAT / 6;
     private static final int HAK = 5;
 
     private Kilit() {}
 
     private static SharedPreferences p(Context c) { return c.getSharedPreferences("kilit", Context.MODE_PRIVATE); }
 
-    static boolean aktif(Context c) { return p(c).getBoolean("aktif", false); }
+    static boolean aktif(Context c) {
+        return p(c).getBoolean("aktif", false) && (!ders(c) || kalanDers(c) > 0);
+    }
+    /** Süresi dolunca kendiliğinden kalkan ders modu mu? */
+    static boolean ders(Context c) { return p(c).contains("dersSuresi"); }
+    static long kalanDers(Context c) { return Math.max(0, p(c).getLong("dersSuresi", 0) - gecen(c, "ders")); }
+    static long bekleme(Context c) { return p(c).getLong("bekleme", BEKLEME); }
+    private static long acikSure(Context c) { return bekleme(c) < BEKLEME ? SIFRE_SURESI : ACIK_SURE; }
+
+    static void dersKur(Context c, long sure) {
+        isaretle(c, p(c).edit().clear().putBoolean("aktif", true).putLong("dersSuresi", sure), "ders").commit();
+    }
+
+    static void sifresizKur(Context c, long bekleme) {
+        p(c).edit().clear().putBoolean("aktif", true).putLong("bekleme", bekleme).commit();
+    }
     static boolean sifreVar(Context c) { return p(c).contains("ozet"); }
     static boolean istekVar(Context c) { return p(c).contains("istek"); }
 
@@ -45,8 +62,7 @@ final class Kilit {
 
     static void iste(Context c) {
         if (istekVar(c)) return;
-        p(c).edit().putLong("istek", System.currentTimeMillis())
-                .putLong("istekSayac", SystemClock.elapsedRealtime()).putInt("istekAcilis", acilis(c)).apply();
+        isaretle(c, p(c).edit(), "istek").apply();
     }
 
     /** İsteği ve açık kapıyı geri alır. */
@@ -80,25 +96,30 @@ final class Kilit {
         if (p.contains("sifreAn") && p.getInt("sifreAcilis", -1) == acilis(c)) {
             sifreden = SIFRE_SURESI - (SystemClock.elapsedRealtime() - p.getLong("sifreAn", 0));
         }
-        long gecen = gecen(c);
-        long istekten = gecen >= BEKLEME ? BEKLEME + ACIK_SURE - gecen : 0;
+        long gecen = gecen(c, "istek"), bekleme = bekleme(c);
+        long istekten = istekVar(c) && gecen >= bekleme ? bekleme + acikSure(c) - gecen : 0;
         return Math.max(0, Math.max(sifreden, istekten));
     }
 
-    static long kalanBekleme(Context c) { return Math.max(0, BEKLEME - gecen(c)); }
+    static long kalanBekleme(Context c) { return Math.max(0, bekleme(c) - gecen(c, "istek")); }
 
     /** Açılma süresi kullanılmadan geçen istek artık geçersizdir. */
     static void eskiyiTemizle(Context c) {
-        if (istekVar(c) && gecen(c) >= BEKLEME + ACIK_SURE) {
+        if (istekVar(c) && gecen(c, "istek") >= bekleme(c) + acikSure(c)) {
             p(c).edit().remove("istek").remove("istekSayac").remove("istekAcilis").apply();
         }
     }
 
-    private static long gecen(Context c) {
+    private static SharedPreferences.Editor isaretle(Context c, SharedPreferences.Editor e, String ad) {
+        return e.putLong(ad, System.currentTimeMillis())
+                .putLong(ad + "Sayac", SystemClock.elapsedRealtime()).putInt(ad + "Acilis", acilis(c));
+    }
+
+    private static long gecen(Context c, String ad) {
         SharedPreferences p = p(c);
-        if (!p.contains("istek")) return 0;
-        return gecenSure(System.currentTimeMillis() - p.getLong("istek", 0),
-                SystemClock.elapsedRealtime() - p.getLong("istekSayac", 0), p.getInt("istekAcilis", -1) == acilis(c));
+        if (!p.contains(ad)) return 0;
+        return gecenSure(System.currentTimeMillis() - p.getLong(ad, 0),
+                SystemClock.elapsedRealtime() - p.getLong(ad + "Sayac", 0), p.getInt(ad + "Acilis", -1) == acilis(c));
     }
 
     /** Cihaz yeniden başlamadıysa saat ayarıyla oynamak işe yaramasın: gerçek geçen süre sayılır. */
