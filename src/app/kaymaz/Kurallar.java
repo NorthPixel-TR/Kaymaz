@@ -47,39 +47,63 @@ final class Kurallar {
     static boolean tarayici(String paket) { return TARAYICI.contains(paket); }
     static boolean ilgili(String p) { return tamamenYasak(p) || youtube(p) || instagram(p) || tarayici(p); }
 
-    /** KAYMAZ'ın kapatılabildiği sistem uygulamaları; yalnızca kilit kuruluyken izlenir. */
-    private static final Set<String> KAPILAR = kume(
-            "com.android.settings", "com.miui.securitycenter", "com.miui.home", "com.mi.android.globallauncher",
-            "com.android.packageinstaller", "com.google.android.packageinstaller", "com.miui.packageinstaller",
-            "com.samsung.accessibility");
+    /** Ayar, izin ve pil sayfaları: kilitliyken KAYMAZ'ın adı geçen her sayfa kapalıdır (listeler dahil). */
+    private static final Set<String> AYARLAR = kume(
+            "com.android.settings", "com.miui.securitycenter", "com.miui.securitymanager", "com.lbe.security.miui",
+            "com.miui.powerkeeper", "com.android.permissioncontroller", "com.google.android.permissioncontroller",
+            "com.samsung.accessibility", "com.samsung.android.lool");
+    private static final Set<String> KURUCULAR = kume(
+            "com.android.packageinstaller", "com.google.android.packageinstaller", "com.miui.packageinstaller");
+    private static final Set<String> ANA_EKRANLAR = kume("com.miui.home", "com.mi.android.globallauncher");
     /** Erişilebilirlikteki KAYMAZ sayfasında görünen servis açıklamasının başı. */
     static final String ACIKLAMA = "tiktok, reels ve shorts videolarını engeller";
-    private static final Pattern KAPATMA = Pattern.compile(
-            "durmaya zorla|zorla (durdur|kapat)|force stop|kald[ıi]r|uninstall|verileri? (temizle|sil)|clear data");
-    private static final Pattern SERVIS_SAYFASI = Pattern.compile(
-            "kaymaz.{0,20}(kullan|kısayol|kapat|durdur|devre dışı|shortcut)|(use|stop|turn off) kaymaz");
+    private static final Pattern SILME = Pattern.compile("kald[ıi]r|uninstall|\\bsil(mek|insin)?\\b");
 
-    static boolean kapi(String paket) { return KAPILAR.contains(paket); }
+    static boolean kapi(String paket) { return AYARLAR.contains(paket) || KURUCULAR.contains(paket) || anaEkran(paket); }
+    static boolean anaEkran(String paket) { return ANA_EKRANLAR.contains(paket); }
 
-    /** Ekrandaki yazılara göre burası KAYMAZ'ı kapatma, durdurma ya da silme ekranı mı? */
+    /** Ekrandaki yazılara göre KAYMAZ buradan kapatılabilir, izni alınabilir ya da silinebilir mi? */
     static boolean kapatmaEkrani(String paket, List<String> yazilar) {
-        boolean ad = false, eylem = false;
+        boolean ad = false, silme = false, ayniYazida = false;
         for (String y : yazilar) {
             String s = y.trim().toLowerCase(Locale.ROOT);
-            boolean adVar = s.contains("kaymaz"), eylemVar = KAPATMA.matcher(s).find();
-            if (adVar && eylemVar) return true;
-            // Ana ekranda simgenin adı ve başka bir uygulamanın "kaldır"ı yan yana durabilir; orada tek yazı ara.
-            if (paket.equals("com.miui.home") || paket.equals("com.mi.android.globallauncher")) continue;
-            if (s.startsWith(ACIKLAMA) || SERVIS_SAYFASI.matcher(s).find()) return true;
+            boolean adVar = s.contains("kaymaz") || s.startsWith(ACIKLAMA), silmeVar = SILME.matcher(s).find();
             ad |= adVar;
-            eylem |= eylemVar;
+            silme |= silmeVar;
+            ayniYazida |= adVar && silmeVar;
         }
-        return ad && eylem;
+        if (AYARLAR.contains(paket)) return ad;
+        // Kurucuda güncelleme serbest kalmalı. Ana ekranda simgenin adı ile başka uygulamanın "kaldır"ı
+        // yan yana durabilir; orada ya aynı yazıda ya da küçük bir pencerede olmalı.
+        return ayniYazida || ad && silme && (!anaEkran(paket) || yazilar.size() <= 8);
+    }
+
+    private static final Set<String> MENU_YAZILARI = kume("kayan pencere", "paylaş", "uygulama bilgisi", "kaldır",
+            "floating window", "share", "app info", "uninstall", "remove");
+
+    /** Ana ekranda simgeye basılı tutunca çıkan menünün yazılarından biri mi? */
+    static boolean menuYazisi(CharSequence y) {
+        return y != null && MENU_YAZILARI.contains(y.toString().replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Menüde uygulamanın adı yazmaz, o yüzden yerine bakılır: menü, simgesinin hemen üstünde açılır.
+     * Yan simgenin menüsü de aynı yere düşebilir; o zaman fazladan kapatmak, kaçırmaktan iyidir.
+     */
+    static boolean menuKaymazin(int menuSol, int menuSag, int menuAlt, int simgeSol, int simgeUst, int simgeSag, int simgeAlt,
+                                int ekranEn, int ekranBoy) {
+        int orta = (simgeSol + simgeSag) / 2, pay = ekranEn / 20;
+        return orta >= menuSol - pay && orta <= menuSag + pay
+                && simgeAlt > menuAlt && simgeUst - menuAlt < ekranBoy * 3 / 20;
     }
 
     static String[] izlenenler(boolean kilitli) {
         Set<String> h = new HashSet<String>(TAMAMEN);
-        if (kilitli) h.addAll(KAPILAR);
+        if (kilitli) {
+            h.addAll(AYARLAR);
+            h.addAll(KURUCULAR);
+            h.addAll(ANA_EKRANLAR);
+        }
         h.addAll(YOUTUBE);
         h.addAll(TARAYICI);
         h.add(INSTAGRAM);

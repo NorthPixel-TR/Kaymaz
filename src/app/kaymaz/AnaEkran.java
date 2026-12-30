@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
@@ -30,6 +31,7 @@ public class AnaEkran extends Activity {
     private static final int LIME = 0xFFC6FF3D, KIRMIZI = 0xFFFF3B5C, GRI = 0xFFB4B4BE, KART = 0xFF18181F;
     private TextView durum, sayac;
     private LinearLayout kurulum, kilit;
+    private long denemeAn;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -114,7 +116,7 @@ public class AnaEkran extends Activity {
         long acik = Kilit.kalanAcik(this);
         if (!Kilit.aktif(this)) {
             yazi(l, "Kilit", 18, Color.WHITE, true);
-            yazi(l, "Zayıf anında KAYMAZ'ı kapatma, durdurma ve silme ekranlarından seni geri atar. Açmanın iki yolu olur: 24 saat beklemek ya da arkadaşının şifresi.\n\nÖnce pil ve otomatik başlatma ayarlarını bitir; kilitliyken o sayfaya da giremezsin.", 16, GRI, false);
+            yazi(l, "Zayıf anında KAYMAZ'ı kapatma, izinlerini alma ve silme ekranlarından seni geri atar. Ayarlarda KAYMAZ'ın adı geçen listeler de kapanır. Açmanın iki yolu olur: 24 saat beklemek ya da arkadaşının şifresi.\n\nÖnce pil ve otomatik başlatma ayarlarını bitir; kilitliyken o sayfaya da giremezsin.", 16, GRI, false);
             dugme(l, "Kilidi kur", new Runnable() { @Override public void run() { kilitKur(); } });
         } else if (acik > 0) {
             yazi(l, "Kapı açık: " + Kilit.dakika(acik) + " dakika", 18, KIRMIZI, true);
@@ -126,7 +128,20 @@ public class AnaEkran extends Activity {
                 goster();
             } });
         } else {
-            yazi(l, "Kilitli", 18, LIME, true);
+            if (Bekci.calisiyor) {
+                yazi(l, "Kilitli", 18, LIME, true);
+            } else {
+                yazi(l, "Kilit kurulu ama bekçi çalışmıyor", 18, KIRMIZI, true);
+                yazi(l, "Bekçi çalışmadan kilit seni durduramaz. Erişilebilirlikte KAYMAZ'ı kapatıp yeniden aç.", 16, GRI, false);
+            }
+            if (denemeAn > 0 && Bekci.calisiyor) {
+                boolean tuttu = Bekci.sonKapi >= denemeAn;
+                yazi(l, tuttu ? "Deneme: kilit çalıştı." : "Deneme: kilit seni geri atmadı. Aşağıdan hata raporunu paylaş.", 16, tuttu ? LIME : KIRMIZI, true);
+            }
+            dugme(l, "Kilidi dene", new Runnable() { @Override public void run() {
+                denemeAn = SystemClock.elapsedRealtime();
+                startActivity(bilgi());
+            } });
             if (Kilit.istekVar(this)) {
                 long dk = Kilit.dakika(Kilit.kalanBekleme(this));
                 yazi(l, "Kapı " + dk / 60 + " saat " + dk % 60 + " dakika sonra 1 saatliğine açılacak. O zamana kadar fikrin değişirse vazgeç.", 16, GRI, false);

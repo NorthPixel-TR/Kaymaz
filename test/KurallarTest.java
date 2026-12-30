@@ -24,10 +24,19 @@ public class KurallarTest {
         d(ekran("com.miui.securitycenter", "KAYMAZ", "Durmaya zorla", "Kaldır"), "uygulama bilgisi");
         d(ekran("com.google.android.packageinstaller", "KAYMAZ", "Bu uygulamanın yüklemesini kaldırmak istiyor musunuz?"), "silme");
         d(!ekran("com.google.android.packageinstaller", "KAYMAZ", "Bu uygulamayı güncellemek istiyor musunuz?"), "guncelleme serbest");
-        d(!ekran(ay, "Erişilebilirlik", "KAYMAZ", "Açık", "TalkBack"), "servis listesi serbest");
+        d(ekran(ay, "Erişilebilirlik", "KAYMAZ", "Açık", "TalkBack"), "servis listesi");
+        d(ekran("com.miui.securitycenter", "KAYMAZ", "Diğer izinler"), "xiaomi izin sayfasi");
+        d(ekran("com.google.android.permissioncontroller", "KAYMAZ izinleri"), "android izin sayfasi");
+        d(!ekran(ay, "Wi-Fi", "Bluetooth", "Ekran"), "siradan ayarlar serbest");
+        d(ekran(ev, "KAYMAZ", "Kaldır", "İptal"), "ana ekrandaki kucuk silme penceresi");
         d(!ekran(ay, "WhatsApp", "Durmaya zorla", "Kaldır"), "baska uygulama serbest");
         d(ekran(ev, "KAYMAZ uygulamasını kaldır"), "ana ekrandan silme");
-        d(!ekran(ev, "KAYMAZ", "Oyun", "Kaldır"), "ana ekranda baska simge serbest");
+        d(!ekran(ev, "KAYMAZ", "Oyun", "Kaldır", "Satranç", "Chrome", "Dosyalar", "Notlar", "Kamera", "Ayarlar"), "ana ekranda baska simge serbest");
+        d(Kurallar.menuYazisi("Uygulama\nbilgisi") && Kurallar.menuYazisi("Kaldır") && !Kurallar.menuYazisi("Satranç"), "menu yazilari");
+        // Ölçüler kullanıcının Xiaomi ekran görüntüsünden (1200x2000)
+        d(Kurallar.menuKaymazin(183, 603, 220, 173, 249, 267, 380, 1200, 2000), "KAYMAZ menusu");
+        d(!Kurallar.menuKaymazin(183, 603, 458, 173, 249, 267, 380, 1200, 2000), "alt siradaki SharkApp menusu serbest");
+        d(!Kurallar.menuKaymazin(690, 1110, 220, 173, 249, 267, 380, 1200, 2000), "sagdaki MCPEDL menusu serbest");
         d(Kilit.gecenSure(99 * Kilit.SAAT, Kilit.SAAT, true) == Kilit.SAAT, "saati ileri almak ise yaramaz");
         d(Kilit.gecenSure(-5, 0, false) == 0, "saati geri almak eksiye dusmez");
         System.out.println(n + " kontrol gecti");

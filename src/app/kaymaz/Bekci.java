@@ -33,6 +33,8 @@ public class Bekci extends AccessibilityService {
 
     /** Ayarlarda açık görünse de servis ölmüş olabilir; ekran gerçeği buradan öğrenir. */
     static volatile boolean calisiyor;
+    /** Kilidin son kez geri attığı an; "Kilidi dene" düğmesi buna bakar. */
+    static volatile long sonKapi;
     private static Bekci ben;
 
     private final Handler ana = new Handler(Looper.getMainLooper());
@@ -66,6 +68,11 @@ public class Bekci extends AccessibilityService {
     private List<Aday> sonTamAdaylar = new ArrayList<Aday>();
     /** Kart genişliği -> görülen en büyük boy; yarısı ekran dışında kalan kartları tam örtmek için. */
     private final SparseIntArray boylar = new SparseIntArray();
+    private static final long BASMA_HAFIZASI = 10000;
+    /** KAYMAZ simgesine en son basılı tutulan an. */
+    private volatile long sonBasma = -BASMA_HAFIZASI;
+    private final Rect menu = new Rect(), simge = new Rect();
+    private int menuSayisi;
     private boolean oynaticiVar, webYoutube;
     private int sayilan;
 
@@ -131,6 +138,11 @@ public class Bekci extends AccessibilityService {
             perdeBitis = SystemClock.uptimeMillis() + PERDE_SURESI;
             perdeGuncelle.run();
         }
+        if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED && p != null && Kurallar.anaEkran(p.toString())) {
+            boolean biz = kaymaz(e.getContentDescription());
+            for (CharSequence y : e.getText()) biz |= kaymaz(y);
+            sonBasma = biz ? SystemClock.elapsedRealtime() : -BASMA_HAFIZASI;
+        }
         if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) takip.uyan();
         planla(siradakiTarama());
     }
@@ -188,7 +200,10 @@ public class Bekci extends AccessibilityService {
         adaylar.clear();
 
         boolean tamZamani = SystemClock.uptimeMillis() - sonTamTarama >= TAM_TARAMA_ARASI;
-        boolean kilitli = Kilit.kapali(this);
+        boolean kilitli = Kilit.kapali(this), menuAcik = false;
+        menuSayisi = 0;
+        menu.setEmpty();
+        simge.setEmpty();
         boolean ilgiliVar = false, yasakVar = false, yt = false;
         int klavyeUstu = Integer.MAX_VALUE;
         for (AccessibilityWindowInfo w : getWindows()) {
@@ -204,10 +219,17 @@ public class Bekci extends AccessibilityService {
             if (kilitli && Kurallar.kapi(paket)) {
                 List<String> yazilar = new ArrayList<String>();
                 sayilan = 0;
-                yaziTopla(kok, yazilar, 0);
-                if (Kurallar.kapatmaEkrani(paket, yazilar)) engelle(true, false);
+                boolean ev = Kurallar.anaEkran(paket);
+                yaziTopla(kok, yazilar, ev, 0);
+                boolean basili = ev && SystemClock.elapsedRealtime() - sonBasma < BASMA_HAFIZASI;
+                if (basili && menuSayisi > 0) menuAcik = true;
+                if (Kurallar.kapatmaEkrani(paket, yazilar)) {
+                    sonKapi = SystemClock.elapsedRealtime();
+                    engelle(true, false);
+                    ilgiliVar = true;
+                }
                 // Sürekli değil, olay geldikçe bakılır; yine de geç yüklenen sayfa için bir nabız kalsın.
-                if (!paket.endsWith("home") && !paket.endsWith("launcher")) ilgiliVar = true;
+                if (!Kurallar.anaEkran(paket)) ilgiliVar = true;
                 continue;
             }
             if (!Kurallar.ilgili(paket)) continue;
@@ -228,6 +250,14 @@ public class Bekci extends AccessibilityService {
                 gez(kok, paket, ort, new Rect(ekran), 0);
             }
             if (oynaticiVar) engelle(false, true);
+        }
+        // Menü ile simge ayrı pencerelerde olabilir; o yüzden bütün pencerelerden sonra karşılaştırılır.
+        if (menuSayisi > 1 && !simge.isEmpty() && Kurallar.menuKaymazin(menu.left, menu.right, menu.bottom,
+                simge.left, simge.top, simge.right, simge.bottom, ekran.width(), ekran.height())) menuAcik = true;
+        if (menuAcik) {
+            sonKapi = SystemClock.elapsedRealtime();
+            engelle(false, false); // "Geri" menüyü kapatır.
+            ilgiliVar = true;      // Kapandığından emin olmak için yeniden bak.
         }
         if (yasakVar) engelle(true, true);
 
@@ -442,12 +472,23 @@ public class Bekci extends AccessibilityService {
 
     // ---------------------------------------------------------------- engelleme ve perde
 
-    private void yaziTopla(AccessibilityNodeInfo n, List<String> l, int derinlik) {
+    private void yaziTopla(AccessibilityNodeInfo n, List<String> l, boolean ev, int derinlik) {
         if (n == null || derinlik > 40 || sayilan++ > 800) return;
         if (n.getText() != null) l.add(n.getText().toString());
         if (n.getContentDescription() != null) l.add(n.getContentDescription().toString());
-        for (int i = 0; i < n.getChildCount(); i++) yaziTopla(n.getChild(i), l, derinlik + 1);
+        if (ev && n.isVisibleToUser()) {
+            boolean yazi = Kurallar.menuYazisi(n.getText());
+            if (yazi || Kurallar.menuYazisi(n.getContentDescription())) {
+                menu.union(sinir(n));
+                menuSayisi++;
+            } else if (kaymaz(n.getText()) || kaymaz(n.getContentDescription())) {
+                simge.set(sinir(n));
+            }
+        }
+        for (int i = 0; i < n.getChildCount(); i++) yaziTopla(n.getChild(i), l, ev, derinlik + 1);
     }
+
+    private static boolean kaymaz(CharSequence s) { return s != null && s.toString().trim().equalsIgnoreCase("KAYMAZ"); }
 
     private void engelle(boolean dogrudanAnaEkran, boolean say) {
         long simdi = SystemClock.uptimeMillis();

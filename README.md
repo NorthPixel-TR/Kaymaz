@@ -27,7 +27,7 @@ Ayarlarda "hatalı çalışıyor" yazarsa KAYMAZ'ı erişilebilirlikte kapatıp 
 
 ## Kilit (isteğe bağlı)
 
-Kendini durdurmak isteyenler için. Kurarsan KAYMAZ, kendisini kapatma, zorla durdurma ve silme ekranlarından seni geri atar.
+Kendini durdurmak isteyenler için. Kurarsan KAYMAZ, kendisini kapatma, izinlerini alma, zorla durdurma ve silme ekranlarından seni geri atar. Ayarlarda KAYMAZ'ın adı geçen listeler de (erişilebilirlik ve uygulama listesi gibi) o sırada kapanır.
 
 - **24 saat bekleme:** Uygulamada **Kapatma isteği ver**e bas; kapı 24 saat sonra 1 saatliğine açılır.
 - **Arkadaş şifresi (isteğe bağlı):** Kapıyı hemen, 15 dakikalığına açar.

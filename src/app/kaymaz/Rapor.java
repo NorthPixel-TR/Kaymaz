@@ -57,6 +57,9 @@ final class Rapor {
     static String metin(Context c) {
         StringBuilder s = new StringBuilder("KAYMAZ ").append(surum(c)).append("\n")
                 .append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(", Android ").append(Build.VERSION.RELEASE).append("\n");
+        s.append("Bekçi: ").append(Bekci.calisiyor ? "çalışıyor" : "çalışmıyor").append(", kilit: ")
+                .append(!Kilit.aktif(c) ? "kurulu değil" : Kilit.kapali(c) ? "kapalı" : "kapı açık")
+                .append(", son geri atma: ").append(Bekci.sonKapi == 0 ? "yok" : "var").append("\n");
         if (Build.VERSION.SDK_INT >= 30) {
             s.append("\nSon durmalar:\n");
             ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
