@@ -1,8 +1,10 @@
 package app.kaymaz;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -11,19 +13,23 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+import java.security.GeneralSecurityException;
 
 /** Durum ve kurulum ekranı. Bilerek "kapat" düğmesi yok. */
 public class AnaEkran extends Activity {
     private static final int LIME = 0xFFC6FF3D, KIRMIZI = 0xFFFF3B5C, GRI = 0xFFB4B4BE, KART = 0xFF18181F;
     private TextView durum, sayac;
-    private LinearLayout kurulum;
+    private LinearLayout kurulum, kilit;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -53,6 +59,8 @@ public class AnaEkran extends Activity {
         yazi(kurulum, "\"Kısıtlı ayar\" uyarısı mı çıktı? Uygulama bilgisini aç, sağ üstteki ⋮ menüsünden \"Kısıtlanmış ayarlara izin ver\"i seç, sonra 1. adıma dön.", 16, GRI, false);
         dugme(kurulum, "Uygulama bilgisini aç", bilgi());
 
+        kilit = kart(k);
+
         LinearLayout n = kart(k);
         yazi(n, "Neler kapalı?", 18, Color.WHITE, true);
         yazi(n, "• TikTok: hiç açılmaz\n• Instagram: Reels açılınca geri atar\n• YouTube: Shorts açılmaz, kapakları ve adları siyah\n• Tarayıcı: bunların web siteleri de kapalı", 16, GRI, false);
@@ -71,7 +79,7 @@ public class AnaEkran extends Activity {
         LinearLayout h = kart(k);
         yazi(h, "Yine mi durdu?", 18, Color.WHITE, true);
         yazi(h, "Rapor cihaz modelini ve hatanın yerini içerir, ne izlediğini içermez. Sen paylaşmadıkça telefondan çıkmaz.", 16, GRI, false);
-        dugme(h, "Hata raporunu paylaş", null);
+        dugme(h, "Hata raporunu paylaş", (Intent) null);
 
         ScrollView s = new ScrollView(this);
         s.setFitsSystemWindows(true);
@@ -96,6 +104,100 @@ public class AnaEkran extends Activity {
         durum.setTextColor(a && c ? LIME : KIRMIZI);
         kurulum.setVisibility(a && c ? View.GONE : View.VISIBLE);
         sayac.setText("Bugün " + Sayac.bugun(this) + " kez engellendi, toplam " + Sayac.toplam(this));
+        kilidiGoster();
+    }
+
+    private void kilidiGoster() {
+        final LinearLayout l = kilit;
+        l.removeAllViews();
+        Kilit.eskiyiTemizle(this);
+        long acik = Kilit.kalanAcik(this);
+        if (!Kilit.aktif(this)) {
+            yazi(l, "Kilit", 18, Color.WHITE, true);
+            yazi(l, "Zayıf anında KAYMAZ'ı kapatma, durdurma ve silme ekranlarından seni geri atar. Açmanın iki yolu olur: 24 saat beklemek ya da arkadaşının şifresi.\n\nÖnce pil ve otomatik başlatma ayarlarını bitir; kilitliyken o sayfaya da giremezsin.", 16, GRI, false);
+            dugme(l, "Kilidi kur", new Runnable() { @Override public void run() { kilitKur(); } });
+        } else if (acik > 0) {
+            yazi(l, "Kapı açık: " + Kilit.dakika(acik) + " dakika", 18, KIRMIZI, true);
+            yazi(l, "Süre bitince kendiliğinden yine kilitlenir.", 16, GRI, false);
+            dugme(l, "Hemen kilitle", new Runnable() { @Override public void run() { Kilit.hemenKilitle(AnaEkran.this); goster(); } });
+            dugme(l, "Kilidi tamamen kaldır", new Runnable() { @Override public void run() {
+                Kilit.kaldir(AnaEkran.this);
+                Bekci.kilitDegisti();
+                goster();
+            } });
+        } else {
+            yazi(l, "Kilitli", 18, LIME, true);
+            if (Kilit.istekVar(this)) {
+                long dk = Kilit.dakika(Kilit.kalanBekleme(this));
+                yazi(l, "Kapı " + dk / 60 + " saat " + dk % 60 + " dakika sonra 1 saatliğine açılacak. O zamana kadar fikrin değişirse vazgeç.", 16, GRI, false);
+                dugme(l, "Vazgeçtim, kilitli kalsın", new Runnable() { @Override public void run() { Kilit.hemenKilitle(AnaEkran.this); goster(); } });
+            } else {
+                yazi(l, "Kapatmak istersen istek ver; kapı 24 saat sonra açılır.", 16, GRI, false);
+                dugme(l, "Kapatma isteği ver", new Runnable() { @Override public void run() { Kilit.iste(AnaEkran.this); goster(); } });
+            }
+            if (Kilit.sifreVar(this)) dugme(l, "Arkadaş şifresiyle aç", new Runnable() { @Override public void run() { sifreSor(); } });
+        }
+    }
+
+    private EditText sifreAlani(LinearLayout ana, String ipucu) {
+        EditText e = new EditText(this);
+        e.setHint(ipucu);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        ana.addView(e, new LinearLayout.LayoutParams(-1, -2));
+        return e;
+    }
+
+    private LinearLayout pencereIci() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(24), dp(8), dp(24), 0);
+        return l;
+    }
+
+    private void bildir(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
+    private void kilitKur() {
+        if (!Bekci.calisiyor) {
+            bildir("Önce bekçiyi göreve çağır.");
+            return;
+        }
+        LinearLayout l = pencereIci();
+        yazi(l, "Telefonu arkadaşına ver, şifreyi o yazsın. Boş bırakırsan kapı yalnızca 24 saat bekleyerek açılır.", 16, GRI, false);
+        final EditText bir = sifreAlani(l, "Arkadaş şifresi (en az 6 karakter)"), iki = sifreAlani(l, "Şifre tekrar");
+        new AlertDialog.Builder(this).setTitle("Kilidi kur").setView(l).setNegativeButton("Vazgeç", null)
+                .setPositiveButton("Kilitle", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        String s = bir.getText().toString();
+                        if (!s.equals(iki.getText().toString())) bildir("Şifreler aynı değil, kilit kurulmadı.");
+                        else if (!s.isEmpty() && s.length() < 6) bildir("Şifre en az 6 karakter olmalı, kilit kurulmadı.");
+                        else try {
+                            Kilit.kur(AnaEkran.this, s);
+                            Bekci.kilitDegisti();
+                            goster();
+                        } catch (GeneralSecurityException e) {
+                            Rapor.atlatildi(AnaEkran.this, "kilit kur", e);
+                            bildir("Kilit kurulamadı.");
+                        }
+                    }
+                }).show();
+    }
+
+    private void sifreSor() {
+        LinearLayout l = pencereIci();
+        final EditText e = sifreAlani(l, "Arkadaş şifresi");
+        new AlertDialog.Builder(this).setTitle("Kapıyı 15 dakika aç").setView(l).setNegativeButton("Vazgeç", null)
+                .setPositiveButton("Aç", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        try {
+                            String hata = Kilit.sifreyleAc(AnaEkran.this, e.getText().toString());
+                            if (hata != null) bildir(hata);
+                            goster();
+                        } catch (GeneralSecurityException x) {
+                            Rapor.atlatildi(AnaEkran.this, "sifre", x);
+                            bildir("Şifre denetlenemedi.");
+                        }
+                    }
+                }).show();
     }
 
     private boolean acik() {
@@ -143,14 +245,8 @@ public class AnaEkran extends Activity {
     }
 
     private void dugme(LinearLayout ana, String s, final Intent i) {
-        Button b = new Button(this);
-        b.setText(s);
-        b.setAllCaps(false);
-        b.setTextSize(16);
-        b.setTextColor(0xFF0B0B0F);
-        b.setBackground(zemin(LIME, 14));
-        b.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
+        dugme(ana, s, new Runnable() {
+            @Override public void run() {
                 try {
                     startActivity(i != null ? i : Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
                             .putExtra(Intent.EXTRA_TEXT, Rapor.metin(AnaEkran.this)), "Hata raporu"));
@@ -159,6 +255,18 @@ public class AnaEkran extends Activity {
                     startActivity(bilgi());
                 }
             }
+        });
+    }
+
+    private void dugme(LinearLayout ana, String s, final Runnable is) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setAllCaps(false);
+        b.setTextSize(16);
+        b.setTextColor(0xFF0B0B0F);
+        b.setBackground(zemin(LIME, 14));
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { is.run(); }
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(52));
         lp.topMargin = dp(8);

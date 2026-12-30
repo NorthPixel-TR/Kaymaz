@@ -2,6 +2,7 @@ package app.kaymaz;
 
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -46,8 +47,39 @@ final class Kurallar {
     static boolean tarayici(String paket) { return TARAYICI.contains(paket); }
     static boolean ilgili(String p) { return tamamenYasak(p) || youtube(p) || instagram(p) || tarayici(p); }
 
-    static String[] izlenenler() {
+    /** KAYMAZ'ın kapatılabildiği sistem uygulamaları; yalnızca kilit kuruluyken izlenir. */
+    private static final Set<String> KAPILAR = kume(
+            "com.android.settings", "com.miui.securitycenter", "com.miui.home", "com.mi.android.globallauncher",
+            "com.android.packageinstaller", "com.google.android.packageinstaller", "com.miui.packageinstaller",
+            "com.samsung.accessibility");
+    /** Erişilebilirlikteki KAYMAZ sayfasında görünen servis açıklamasının başı. */
+    static final String ACIKLAMA = "tiktok, reels ve shorts videolarını engeller";
+    private static final Pattern KAPATMA = Pattern.compile(
+            "durmaya zorla|zorla (durdur|kapat)|force stop|kald[ıi]r|uninstall|verileri? (temizle|sil)|clear data");
+    private static final Pattern SERVIS_SAYFASI = Pattern.compile(
+            "kaymaz.{0,20}(kullan|kısayol|kapat|durdur|devre dışı|shortcut)|(use|stop|turn off) kaymaz");
+
+    static boolean kapi(String paket) { return KAPILAR.contains(paket); }
+
+    /** Ekrandaki yazılara göre burası KAYMAZ'ı kapatma, durdurma ya da silme ekranı mı? */
+    static boolean kapatmaEkrani(String paket, List<String> yazilar) {
+        boolean ad = false, eylem = false;
+        for (String y : yazilar) {
+            String s = y.trim().toLowerCase(Locale.ROOT);
+            boolean adVar = s.contains("kaymaz"), eylemVar = KAPATMA.matcher(s).find();
+            if (adVar && eylemVar) return true;
+            // Ana ekranda simgenin adı ve başka bir uygulamanın "kaldır"ı yan yana durabilir; orada tek yazı ara.
+            if (paket.equals("com.miui.home") || paket.equals("com.mi.android.globallauncher")) continue;
+            if (s.startsWith(ACIKLAMA) || SERVIS_SAYFASI.matcher(s).find()) return true;
+            ad |= adVar;
+            eylem |= eylemVar;
+        }
+        return ad && eylem;
+    }
+
+    static String[] izlenenler(boolean kilitli) {
         Set<String> h = new HashSet<String>(TAMAMEN);
+        if (kilitli) h.addAll(KAPILAR);
         h.addAll(YOUTUBE);
         h.addAll(TARAYICI);
         h.add(INSTAGRAM);

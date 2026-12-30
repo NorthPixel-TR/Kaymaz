@@ -25,6 +25,15 @@
 
 Ayarlarda "hatalı çalışıyor" yazarsa KAYMAZ'ı erişilebilirlikte kapatıp yeniden aç. Tekrarlarsa uygulamadaki **Hata raporunu paylaş** düğmesini kullan.
 
+## Kilit (isteğe bağlı)
+
+Kendini durdurmak isteyenler için. Kurarsan KAYMAZ, kendisini kapatma, zorla durdurma ve silme ekranlarından seni geri atar.
+
+- **24 saat bekleme:** Uygulamada **Kapatma isteği ver**e bas; kapı 24 saat sonra 1 saatliğine açılır.
+- **Arkadaş şifresi (isteğe bağlı):** Kapıyı hemen, 15 dakikalığına açar.
+
+Tam kaçışsız değildir: güvenli mod veya bilgisayar bağlantısı (adb) her zaman çalışır. Yalnızca kendi cihazına kur.
+
 ## Gizlilik
 
 KAYMAZ, ekrandaki Shorts ve Reels'i bulmak için erişilebilirlik iznini kullanır. İnternet izni yoktur; telefondan dışarı veri gönderemez. Yalnızca engelleme sayısını ve varsa son hataların teknik kaydını telefonda tutar; kaydı sen paylaşmadıkça kimse göremez.

@@ -13,8 +13,8 @@ fi
 aapt2 compile --dir res -o build/res.zip
 aapt2 link -I libs/android.jar --manifest AndroidManifest.xml --java build/gen -o build/ham.apk build/res.zip
 javac -encoding UTF-8 -nowarn --release 8 -cp libs/android.jar -d build/cls $(find src build/gen -name '*.java')
-javac -encoding UTF-8 -nowarn --release 8 -cp build/cls -d build/tst test/*.java
-java -cp build/cls:build/tst app.kaymaz.KurallarTest
+javac -encoding UTF-8 -nowarn --release 8 -cp build/cls:libs/android.jar -d build/tst test/*.java
+java -cp build/cls:build/tst:libs/android.jar app.kaymaz.KurallarTest
 java -cp build/cls:build/tst app.kaymaz.HareketTest
 dalvik-exchange --dex --min-sdk-version=26 --output=build/classes.dex build/cls
 (cd build && zip -q ham.apk classes.dex); zipalign -f -p 4 build/ham.apk build/hizali.apk

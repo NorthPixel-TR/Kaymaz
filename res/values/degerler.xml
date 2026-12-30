@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ad">KAYMAZ</string>
-    <string name="aciklama">TikTok, Reels ve Shorts videolarını engeller; YouTube\'daki Shorts kapaklarını ve adlarını siyahla örter. Bunun için yalnızca bu uygulamaların ve tarayıcının ekranına bakar. İnternet izni yoktur, hiçbir şey kaydetmez veya göndermez.</string>
+    <string name="aciklama">TikTok, Reels ve Shorts videolarını engeller; YouTube\'daki Shorts kapaklarını ve adlarını siyahla örter. Bunun için yalnızca bu uygulamaların ve tarayıcının ekranına bakar; kilidi kurarsan KAYMAZ\'ı kapatan ayar ekranlarını da izler. İnternet izni yoktur, hiçbir şey kaydetmez veya göndermez.</string>
     <color name="zemin">#0B0B0F</color>
     <style name="Tema" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/zemin</item>

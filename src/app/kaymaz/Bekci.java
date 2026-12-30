@@ -33,6 +33,7 @@ public class Bekci extends AccessibilityService {
 
     /** Ayarlarda açık görünse de servis ölmüş olabilir; ekran gerçeği buradan öğrenir. */
     static volatile boolean calisiyor;
+    private static Bekci ben;
 
     private final Handler ana = new Handler(Looper.getMainLooper());
 
@@ -96,11 +97,8 @@ public class Bekci extends AccessibilityService {
         // Android aynı servisi yeniden bağlayabilir; eski pencere ve iş parçacıkları artık geçersizdir.
         temizle();
         // Yalnızca bu uygulamalardan olay al; diğerleri (mesajlaşma, banka...) bizi uyandırmaz.
-        AccessibilityServiceInfo bilgi = getServiceInfo();
-        if (bilgi != null) {
-            bilgi.packageNames = Kurallar.izlenenler();
-            setServiceInfo(bilgi);
-        }
+        ben = this;
+        izlenenleriAyarla();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         perde = new Perde(this);
         is = new HandlerThread("kaymaz-tarama");
@@ -111,6 +109,18 @@ public class Bekci extends AccessibilityService {
         });
         calisiyor = true;
         planla(0);
+    }
+
+    /** Kilit kurulunca ya da kaldırılınca ana ekrandan çağrılır (ana iş parçacığı). */
+    static void kilitDegisti() {
+        if (calisiyor && ben != null) ben.izlenenleriAyarla();
+    }
+
+    private void izlenenleriAyarla() {
+        AccessibilityServiceInfo bilgi = getServiceInfo();
+        if (bilgi == null) return;
+        bilgi.packageNames = Kurallar.izlenenler(Kilit.aktif(this));
+        setServiceInfo(bilgi);
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
@@ -144,6 +154,7 @@ public class Bekci extends AccessibilityService {
 
     private void temizle() {
         calisiyor = false;
+        ben = null;
         if (is != null) {
             is.quit();
             takip.kapat();
@@ -177,6 +188,7 @@ public class Bekci extends AccessibilityService {
         adaylar.clear();
 
         boolean tamZamani = SystemClock.uptimeMillis() - sonTamTarama >= TAM_TARAMA_ARASI;
+        boolean kilitli = Kilit.kapali(this);
         boolean ilgiliVar = false, yasakVar = false, yt = false;
         int klavyeUstu = Integer.MAX_VALUE;
         for (AccessibilityWindowInfo w : getWindows()) {
@@ -189,6 +201,15 @@ public class Bekci extends AccessibilityService {
             AccessibilityNodeInfo kok = w.getRoot();
             if (kok == null || kok.getPackageName() == null) continue;
             String paket = kok.getPackageName().toString();
+            if (kilitli && Kurallar.kapi(paket)) {
+                List<String> yazilar = new ArrayList<String>();
+                sayilan = 0;
+                yaziTopla(kok, yazilar, 0);
+                if (Kurallar.kapatmaEkrani(paket, yazilar)) engelle(true, false);
+                // Sürekli değil, olay geldikçe bakılır; yine de geç yüklenen sayfa için bir nabız kalsın.
+                if (!paket.endsWith("home") && !paket.endsWith("launcher")) ilgiliVar = true;
+                continue;
+            }
             if (!Kurallar.ilgili(paket)) continue;
             ilgiliVar = true;
             if (Kurallar.tamamenYasak(paket)) {
@@ -206,9 +227,9 @@ public class Bekci extends AccessibilityService {
                 sayilan = 0;
                 gez(kok, paket, ort, new Rect(ekran), 0);
             }
-            if (oynaticiVar) engelle(false);
+            if (oynaticiVar) engelle(false, true);
         }
-        if (yasakVar) engelle(true);
+        if (yasakVar) engelle(true, true);
 
         if (tamZamani) {
             sonTamTarama = SystemClock.uptimeMillis();
@@ -421,7 +442,14 @@ public class Bekci extends AccessibilityService {
 
     // ---------------------------------------------------------------- engelleme ve perde
 
-    private void engelle(boolean dogrudanAnaEkran) {
+    private void yaziTopla(AccessibilityNodeInfo n, List<String> l, int derinlik) {
+        if (n == null || derinlik > 40 || sayilan++ > 800) return;
+        if (n.getText() != null) l.add(n.getText().toString());
+        if (n.getContentDescription() != null) l.add(n.getContentDescription().toString());
+        for (int i = 0; i < n.getChildCount(); i++) yaziTopla(n.getChild(i), l, derinlik + 1);
+    }
+
+    private void engelle(boolean dogrudanAnaEkran, boolean say) {
         long simdi = SystemClock.uptimeMillis();
         ana.post(new Runnable() {
             @Override public void run() {
@@ -431,7 +459,7 @@ public class Bekci extends AccessibilityService {
         });
         if (simdi - sonHamle < GERI_ARASI) return;
         if (simdi - sonEngel > YENI_OLAY) {
-            Sayac.artir(this);
+            if (say) Sayac.artir(this);
             deneme = 0;
         }
         sonEngel = simdi;
